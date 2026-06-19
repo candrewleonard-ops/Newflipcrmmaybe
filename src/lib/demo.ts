@@ -34,17 +34,53 @@ export async function seedDemoProject(): Promise<string> {
   });
 
   // Oldest first so the timeline + cover ordering land correctly.
+  const photoIdByIndex: Record<number, string> = {};
   for (let i = SHOTS.length - 1; i >= 0; i--) {
     const shot = SHOTS[i];
     const blob = await makeProgressImage(shot.progress, i);
-    await store.addPhoto({
+    const photo = await store.addPhoto({
       projectId: project.id,
       source: blob,
       phase: shot.phase,
       caption: shot.caption,
       takenAt: Date.now() - shot.daysAgo * DAY,
     });
+    photoIdByIndex[i] = photo.id;
   }
+
+  // A photo-verified punch list: two items already documented, two pending.
+  const tearOff = await store.addTask({
+    projectId: project.id,
+    title: "Tear off existing roof",
+    requirePhoto: true,
+  });
+  await store.updateTask(tearOff.id, {
+    status: "complete",
+    completedAt: Date.now() - 18 * DAY,
+    proofPhotoIds: [photoIdByIndex[1]],
+  });
+
+  const dryIn = await store.addTask({
+    projectId: project.id,
+    title: "Dry-in with underlayment",
+    requirePhoto: true,
+  });
+  await store.updateTask(dryIn.id, {
+    status: "complete",
+    completedAt: Date.now() - 14 * DAY,
+    proofPhotoIds: [photoIdByIndex[2]],
+  });
+
+  await store.addTask({
+    projectId: project.id,
+    title: "Install ridge cap & flashing",
+    requirePhoto: true,
+  });
+  await store.addTask({
+    projectId: project.id,
+    title: "Final site cleanup & nail sweep",
+    requirePhoto: true,
+  });
 
   return project.id;
 }

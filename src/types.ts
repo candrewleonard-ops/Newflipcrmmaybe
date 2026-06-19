@@ -51,6 +51,28 @@ export interface PhotoBlob {
   thumb: Blob;
 }
 
+export type TaskStatus = "open" | "complete";
+
+/**
+ * A unit of work on a job site — a punch-list item.
+ *
+ * When `requirePhoto` is set, the task cannot be marked complete until at least
+ * one photo is attached as proof, turning "done" into "documented as done".
+ */
+export interface Task {
+  id: string;
+  projectId: string;
+  title: string;
+  description?: string;
+  /** If true, completing the task demands photographic proof. */
+  requirePhoto: boolean;
+  status: TaskStatus;
+  /** Photos captured/attached as evidence of completion. */
+  proofPhotoIds: string[];
+  createdAt: number;
+  completedAt?: number;
+}
+
 export const PHASES: { value: Phase; label: string; short: string }[] = [
   { value: "before", label: "Before", short: "Before" },
   { value: "progress", label: "In Progress", short: "Progress" },

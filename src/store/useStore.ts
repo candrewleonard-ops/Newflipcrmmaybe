@@ -1,9 +1,11 @@
 import { create } from "zustand";
-import type { Phase, Photo, Project, ProjectStatus } from "@/types";
+import type { Phase, Photo, Project, ProjectStatus, Task } from "@/types";
 import * as db from "@/db/database";
 import { processImage } from "@/lib/image";
 import { uid } from "@/lib/id";
 import { revokePhotoUrls } from "@/lib/blobCache";
+
+export type CompleteResult = "completed" | "reopened" | "needs-photo";
 
 interface NewProjectInput {
   name: string;
@@ -23,9 +25,17 @@ interface NewPhotoInput {
   takenAt?: number;
 }
 
+interface NewTaskInput {
+  projectId: string;
+  title: string;
+  description?: string;
+  requirePhoto?: boolean;
+}
+
 interface StoreState {
   projects: Project[];
   photos: Photo[];
+  tasks: Task[];
   loaded: boolean;
 
   load: () => Promise<void>;
@@ -38,20 +48,30 @@ interface StoreState {
   updatePhoto: (id: string, patch: Partial<Photo>) => Promise<void>;
   removePhoto: (id: string) => Promise<void>;
 
+  addTask: (input: NewTaskInput) => Promise<Task>;
+  updateTask: (id: string, patch: Partial<Task>) => Promise<void>;
+  removeTask: (id: string) => Promise<void>;
+  /** Toggle completion, enforcing the photo requirement. */
+  requestCompleteTask: (id: string) => Promise<CompleteResult>;
+  /** Attach a freshly captured photo as proof and mark the task complete. */
+  completeTaskWithPhoto: (id: string, source: Blob) => Promise<void>;
+
   clearData: () => Promise<void>;
 }
 
 export const useStore = create<StoreState>((set, get) => ({
   projects: [],
   photos: [],
+  tasks: [],
   loaded: false,
 
   async load() {
-    const [projects, photos] = await Promise.all([
+    const [projects, photos, tasks] = await Promise.all([
       db.getAllProjects(),
       db.getAllPhotos(),
+      db.getAllTasks(),
     ]);
-    set({ projects, photos, loaded: true });
+    set({ projects, photos, tasks, loaded: true });
   },
 
   async createProject(input) {
@@ -92,6 +112,7 @@ export const useStore = create<StoreState>((set, get) => ({
     set((s) => ({
       projects: s.projects.filter((p) => p.id !== id),
       photos: s.photos.filter((p) => p.projectId !== id),
+      tasks: s.tasks.filter((t) => t.projectId !== id),
     }));
   },
 
@@ -145,16 +166,91 @@ export const useStore = create<StoreState>((set, get) => ({
     await db.deletePhoto(id);
     revokePhotoUrls(id);
     const refreshedProjects = await db.getAllProjects();
+    // Detach the deleted photo from any task that used it as proof.
+    const affected = get().tasks.filter((t) => t.proofPhotoIds.includes(id));
+    await Promise.all(
+      affected.map((t) =>
+        db.putTask({
+          ...t,
+          proofPhotoIds: t.proofPhotoIds.filter((p) => p !== id),
+        }),
+      ),
+    );
     set((s) => ({
       photos: s.photos.filter((p) => p.id !== id),
       projects: refreshedProjects.length ? refreshedProjects : s.projects,
+      tasks: s.tasks.map((t) =>
+        t.proofPhotoIds.includes(id)
+          ? { ...t, proofPhotoIds: t.proofPhotoIds.filter((p) => p !== id) }
+          : t,
+      ),
     }));
+  },
+
+  async addTask(input) {
+    const task: Task = {
+      id: uid("tsk"),
+      projectId: input.projectId,
+      title: input.title.trim() || "Untitled task",
+      description: input.description?.trim() || undefined,
+      requirePhoto: input.requirePhoto ?? true,
+      status: "open",
+      proofPhotoIds: [],
+      createdAt: Date.now(),
+    };
+    await db.putTask(task);
+    set((s) => ({ tasks: [...s.tasks, task] }));
+    return task;
+  },
+
+  async updateTask(id, patch) {
+    const existing = get().tasks.find((t) => t.id === id);
+    if (!existing) return;
+    const updated: Task = { ...existing, ...patch };
+    await db.putTask(updated);
+    set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? updated : t)) }));
+  },
+
+  async removeTask(id) {
+    await db.deleteTask(id);
+    set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) }));
+  },
+
+  async requestCompleteTask(id) {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!task) return "reopened";
+    if (task.status === "complete") {
+      await get().updateTask(id, { status: "open", completedAt: undefined });
+      return "reopened";
+    }
+    // The core rule: no photo, no completion.
+    if (task.requirePhoto && task.proofPhotoIds.length === 0) {
+      return "needs-photo";
+    }
+    await get().updateTask(id, { status: "complete", completedAt: Date.now() });
+    return "completed";
+  },
+
+  async completeTaskWithPhoto(id, source) {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!task) return;
+    const photo = await get().addPhoto({
+      projectId: task.projectId,
+      source,
+      phase: "complete",
+      caption: task.title,
+    });
+    await get().updateTask(id, {
+      status: "complete",
+      completedAt: Date.now(),
+      proofPhotoIds: [...task.proofPhotoIds, photo.id],
+    });
   },
 
   async clearData() {
     get().photos.forEach((p) => revokePhotoUrls(p.id));
     await db.clearAllData();
-    set({ projects: [], photos: [] });
+    set({ projects: [], photos: [], tasks: [] });
   },
 }));
 
@@ -162,6 +258,27 @@ export const useStore = create<StoreState>((set, get) => ({
 
 export function photosForProject(photos: Photo[], projectId: string): Photo[] {
   return photos.filter((p) => p.projectId === projectId);
+}
+
+export function tasksForProject(tasks: Task[], projectId: string): Task[] {
+  return tasks
+    .filter((t) => t.projectId === projectId)
+    .sort((a, b) => {
+      // Open tasks first, then by creation order.
+      if (a.status !== b.status) return a.status === "open" ? -1 : 1;
+      return a.createdAt - b.createdAt;
+    });
+}
+
+export function taskProgress(tasks: Task[]): {
+  done: number;
+  total: number;
+  pct: number;
+} {
+  const total = tasks.length;
+  const done = tasks.filter((t) => t.status === "complete").length;
+  const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+  return { done, total, pct };
 }
 
 export function phaseBreakdown(photos: Photo[]): Record<Phase, number> {

@@ -9,7 +9,32 @@ export interface Toast {
   kind: ToastKind;
 }
 
+export type AppMode = "mobile" | "desktop";
+
+const MODE_KEY = "siteshot-mode";
+
+function readMode(): AppMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === "desktop" ? "desktop" : "mobile";
+  } catch {
+    return "mobile";
+  }
+}
+
+function persistMode(mode: AppMode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    /* storage unavailable — fall back to in-memory only */
+  }
+}
+
 interface UIState {
+  /** Layout mode — persisted across sessions. */
+  mode: AppMode;
+  setMode: (mode: AppMode) => void;
+  toggleMode: () => void;
+
   /** Capture overlay. When open, `capturePresetProjectId` may pin a project. */
   captureOpen: boolean;
   capturePresetProjectId: string | null;
@@ -22,6 +47,18 @@ interface UIState {
 }
 
 export const useUI = create<UIState>((set) => ({
+  mode: readMode(),
+  setMode: (mode) => {
+    persistMode(mode);
+    set({ mode });
+  },
+  toggleMode: () =>
+    set((s) => {
+      const mode: AppMode = s.mode === "mobile" ? "desktop" : "mobile";
+      persistMode(mode);
+      return { mode };
+    }),
+
   captureOpen: false,
   capturePresetProjectId: null,
   openCapture: (projectId) =>

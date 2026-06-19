@@ -7,7 +7,7 @@
  */
 import * as db from "@/db/database";
 import { dataUrlToBlob } from "@/lib/image";
-import type { Photo, Project } from "@/types";
+import type { Photo, Project, Task } from "@/types";
 
 interface BackupFile {
   app: "siteshot";
@@ -15,6 +15,7 @@ interface BackupFile {
   exportedAt: number;
   projects: Project[];
   photos: Photo[];
+  tasks: Task[];
   blobs: { id: string; full: string; thumb: string }[];
 }
 
@@ -28,9 +29,10 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 }
 
 export async function exportBackup(): Promise<void> {
-  const [projects, photos, blobs] = await Promise.all([
+  const [projects, photos, tasks, blobs] = await Promise.all([
     db.getAllProjects(),
     db.getAllPhotos(),
+    db.getAllTasks(),
     db.getAllBlobs(),
   ]);
 
@@ -48,6 +50,7 @@ export async function exportBackup(): Promise<void> {
     exportedAt: Date.now(),
     projects,
     photos,
+    tasks,
     blobs: encodedBlobs,
   };
 
@@ -80,6 +83,9 @@ export async function importBackup(
   }
 
   await Promise.all(data.photos.map((p) => db.putPhoto(p)));
+  if (Array.isArray(data.tasks)) {
+    await Promise.all(data.tasks.map((t) => db.putTask(t)));
+  }
 
   return { projects: data.projects.length, photos: data.photos.length };
 }

@@ -6,22 +6,30 @@ import {
   CheckCircle2,
   ChevronLeft,
   ImageIcon,
+  ListChecks,
   MapPin,
   MoreVertical,
   Pencil,
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import { useStore, projectProgress, phaseBreakdown } from "@/store/useStore";
+import {
+  useStore,
+  projectProgress,
+  phaseBreakdown,
+  tasksForProject,
+  taskProgress,
+} from "@/store/useStore";
 import { useUI } from "@/store/useUI";
 import { PhotoThumb } from "@/components/PhotoThumb";
 import { ProgressBar } from "@/components/ProgressBar";
 import { EmptyState } from "@/components/EmptyState";
 import { Sheet } from "@/components/Sheet";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { dayHeading, dayKey } from "@/lib/format";
+import { dayHeading } from "@/lib/format";
+import { groupPhotosByDay } from "@/lib/group";
 import { formatCoords, mapsUrl } from "@/lib/geo";
-import { PHASES, type Phase, type Photo } from "@/types";
+import { PHASES, type Phase } from "@/types";
 
 type Filter = "all" | Phase;
 
@@ -30,6 +38,7 @@ export function ProjectDetailPage() {
   const navigate = useNavigate();
   const project = useStore((s) => s.projects.find((p) => p.id === id));
   const photos = useStore((s) => s.photos);
+  const tasks = useStore((s) => s.tasks);
   const openCapture = useUI((s) => s.openCapture);
 
   const [filter, setFilter] = useState<Filter>("all");
@@ -40,6 +49,11 @@ export function ProjectDetailPage() {
     [photos, id],
   );
 
+  const tp = useMemo(
+    () => taskProgress(tasksForProject(tasks, id)),
+    [tasks, id],
+  );
+
   const visible = useMemo(
     () =>
       filter === "all"
@@ -48,7 +62,7 @@ export function ProjectDetailPage() {
     [projectPhotos, filter],
   );
 
-  const groups = useMemo(() => groupByDay(visible), [visible]);
+  const groups = useMemo(() => groupPhotosByDay(visible), [visible]);
   const counts = useMemo(() => phaseBreakdown(projectPhotos), [projectPhotos]);
 
   if (!project) {
@@ -142,6 +156,23 @@ export function ProjectDetailPage() {
               </span>
             ))}
           </div>
+
+          {tp.total > 0 && (
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                  <ListChecks size={14} className="text-brand-600" /> Punch list
+                </span>
+                <span className="text-xs font-semibold tabular-nums text-slate-500">
+                  {tp.done}/{tp.total} done
+                </span>
+              </div>
+              <ProgressBar value={tp.pct} />
+              <p className="mt-2 text-[11px] text-slate-400">
+                Add &amp; verify tasks in desktop mode.
+              </p>
+            </div>
+          )}
 
           {projectPhotos.length >= 2 && (
             <Link
@@ -452,15 +483,3 @@ function MenuRow({
   );
 }
 
-/* ------------------------------ helpers ------------------------------ */
-
-function groupByDay(photos: Photo[]) {
-  const map = new Map<string, { key: string; ts: number; photos: Photo[] }>();
-  for (const photo of photos) {
-    const key = dayKey(photo.takenAt);
-    const existing = map.get(key);
-    if (existing) existing.photos.push(photo);
-    else map.set(key, { key, ts: photo.takenAt, photos: [photo] });
-  }
-  return Array.from(map.values()).sort((a, b) => b.ts - a.ts);
-}

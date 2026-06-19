@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Photo, PhotoBlob, Project } from "@/types";
+import type { Photo, PhotoBlob, Project, Task } from "@/types";
 
 interface SiteShotDB extends DBSchema {
   projects: {
@@ -16,25 +16,36 @@ interface SiteShotDB extends DBSchema {
     key: string;
     value: PhotoBlob;
   };
+  tasks: {
+    key: string;
+    value: Task;
+    indexes: { projectId: string };
+  };
 }
 
 const DB_NAME = "siteshot";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBPDatabase<SiteShotDB>> | null = null;
 
 function getDB() {
   if (!dbPromise) {
     dbPromise = openDB<SiteShotDB>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        const projects = db.createObjectStore("projects", { keyPath: "id" });
-        projects.createIndex("updatedAt", "updatedAt");
+      upgrade(db, oldVersion) {
+        if (oldVersion < 1) {
+          const projects = db.createObjectStore("projects", { keyPath: "id" });
+          projects.createIndex("updatedAt", "updatedAt");
 
-        const photos = db.createObjectStore("photos", { keyPath: "id" });
-        photos.createIndex("projectId", "projectId");
-        photos.createIndex("takenAt", "takenAt");
+          const photos = db.createObjectStore("photos", { keyPath: "id" });
+          photos.createIndex("projectId", "projectId");
+          photos.createIndex("takenAt", "takenAt");
 
-        db.createObjectStore("blobs", { keyPath: "id" });
+          db.createObjectStore("blobs", { keyPath: "id" });
+        }
+        if (oldVersion < 2) {
+          const tasks = db.createObjectStore("tasks", { keyPath: "id" });
+          tasks.createIndex("projectId", "projectId");
+        }
       },
     });
   }
@@ -61,15 +72,23 @@ export async function putProject(project: Project): Promise<void> {
 
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDB();
-  const tx = db.transaction(["projects", "photos", "blobs"], "readwrite");
+  const tx = db.transaction(
+    ["projects", "photos", "blobs", "tasks"],
+    "readwrite",
+  );
   const photoIds = await tx
     .objectStore("photos")
+    .index("projectId")
+    .getAllKeys(id);
+  const taskIds = await tx
+    .objectStore("tasks")
     .index("projectId")
     .getAllKeys(id);
   await Promise.all([
     tx.objectStore("projects").delete(id),
     ...photoIds.map((pid) => tx.objectStore("photos").delete(pid)),
     ...photoIds.map((pid) => tx.objectStore("blobs").delete(pid as string)),
+    ...taskIds.map((tid) => tx.objectStore("tasks").delete(tid)),
   ]);
   await tx.done;
 }
@@ -171,15 +190,41 @@ export async function countPhotosByProject(): Promise<Record<string, number>> {
   return counts;
 }
 
+/* ------------------------------- Tasks ------------------------------ */
+
+export async function getAllTasks(): Promise<Task[]> {
+  const db = await getDB();
+  return db.getAll("tasks");
+}
+
+export async function getTasksForProject(projectId: string): Promise<Task[]> {
+  const db = await getDB();
+  return db.getAllFromIndex("tasks", "projectId", projectId);
+}
+
+export async function putTask(task: Task): Promise<void> {
+  const db = await getDB();
+  await db.put("tasks", task);
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  const db = await getDB();
+  await db.delete("tasks", id);
+}
+
 /* --------------------------- Backup / wipe -------------------------- */
 
 export async function clearAllData(): Promise<void> {
   const db = await getDB();
-  const tx = db.transaction(["projects", "photos", "blobs"], "readwrite");
+  const tx = db.transaction(
+    ["projects", "photos", "blobs", "tasks"],
+    "readwrite",
+  );
   await Promise.all([
     tx.objectStore("projects").clear(),
     tx.objectStore("photos").clear(),
     tx.objectStore("blobs").clear(),
+    tx.objectStore("tasks").clear(),
   ]);
   await tx.done;
 }

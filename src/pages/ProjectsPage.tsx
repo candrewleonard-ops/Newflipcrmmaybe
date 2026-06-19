@@ -1,7 +1,13 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { FolderKanban, Plus, Search, Settings, Camera } from "lucide-react";
-import { Logo } from "@/components/Logo";
+import {
+  FolderKanban,
+  Monitor,
+  Plus,
+  Search,
+  Settings,
+  Camera,
+} from "lucide-react";
 import { ProjectCard } from "@/components/ProjectCard";
 import { EmptyState } from "@/components/EmptyState";
 import { NewProjectSheet } from "@/components/NewProjectSheet";
@@ -13,6 +19,7 @@ export function ProjectsPage() {
   const projects = useStore((s) => s.projects);
   const photos = useStore((s) => s.photos);
   const openCapture = useUI((s) => s.openCapture);
+  const setMode = useUI((s) => s.setMode);
   const [query, setQuery] = useState("");
   const [newOpen, setNewOpen] = useState(false);
 
@@ -46,7 +53,13 @@ export function ProjectsPage() {
       {/* Header */}
       <header className="sticky top-0 z-10 bg-slate-50/90 px-4 pb-3 pt-[calc(0.75rem+var(--safe-top))] backdrop-blur">
         <div className="flex items-center justify-between">
-          <Logo />
+          <button
+            onClick={() => setMode("desktop")}
+            className="flex items-center gap-1.5 rounded-full bg-white py-1.5 pl-2 pr-3 text-xs font-semibold text-slate-600 shadow-card ring-1 ring-inset ring-slate-200 transition active:scale-95"
+          >
+            <Monitor size={15} className="text-brand-600" />
+            Switch to desktop mode
+          </button>
           <Link
             to="/settings"
             className="grid h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-slate-200"

@@ -6,8 +6,8 @@ import { useUI } from "@/store/useUI";
 import { PhotoThumb } from "@/components/PhotoThumb";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { EmptyState } from "@/components/EmptyState";
-import { clockTime, dayHeading, dayKey } from "@/lib/format";
-import type { Photo } from "@/types";
+import { clockTime, dayHeading } from "@/lib/format";
+import { groupPhotosByDay } from "@/lib/group";
 
 export function ActivityPage() {
   const photos = useStore((s) => s.photos);
@@ -20,16 +20,7 @@ export function ActivityPage() {
     return map;
   }, [projects]);
 
-  const groups = useMemo(() => {
-    const map = new Map<string, { key: string; ts: number; photos: Photo[] }>();
-    for (const photo of photos) {
-      const key = dayKey(photo.takenAt);
-      const existing = map.get(key);
-      if (existing) existing.photos.push(photo);
-      else map.set(key, { key, ts: photo.takenAt, photos: [photo] });
-    }
-    return Array.from(map.values()).sort((a, b) => b.ts - a.ts);
-  }, [photos]);
+  const groups = useMemo(() => groupPhotosByDay(photos), [photos]);
 
   return (
     <div className="flex flex-1 flex-col">

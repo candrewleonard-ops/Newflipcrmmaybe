@@ -36,12 +36,34 @@ everything between phones.
 | 📷 **One-tap capture** | Live camera (`getUserMedia`) with an automatic fallback to the system photo picker, so capture works on *any* device. |
 | 🗂️ **Projects** | Each job site is a project with an address + pinned GPS location. |
 | 📈 **Progress timeline** | Photos auto-group by day and carry a Before / In Progress / Complete phase. A project's progress % is inferred from the phase mix. |
+| ✅ **Photo-verified tasks** | Every project has a punch list. Flag a task **"require photo,"** and it *cannot* be marked complete until a photo is attached as proof — "done" becomes "documented as done." |
+| 🖥️ **Mobile & desktop modes** | One tap switches between a phone-first capture UI and a full desktop workspace (sidebar + photo grid + punch-list panel). Your choice is remembered. |
 | 🔀 **Before / After** | A draggable slider compares any two photos in a project to show how far it's come. |
 | 🏷️ **Captions, tags & geotags** | Annotate any photo; tap a location to open it in Maps. |
 | 🔔 **Activity feed** | A reverse-chronological feed of every shot across all sites. |
-| 💾 **Backup & restore** | Export everything to a single portable JSON file and re-import it anywhere. |
+| 💾 **Backup & restore** | Export everything (projects, photos, tasks) to a single portable JSON file and re-import it anywhere. |
 | 📦 **Installable & offline** | Full PWA — installs to the home screen and runs offline. |
 | 🔒 **Private by default** | No account, no server, no telemetry. Data never leaves the device unless *you* export it. |
+
+### Two modes, one data store
+
+SiteShot remembers a layout preference and renders one of two experiences over the
+same on-device data:
+
+- **Mobile mode** — a phone-first shell with a bottom tab bar and a big shutter button.
+  Top-left is a **"Switch to desktop mode"** button.
+- **Desktop mode** — a sidebar workspace. Each project opens to a wide photo grid on the
+  left and a **photo-verified punch list** on the right; click any photo for a full
+  lightbox. The sidebar has **"Switch to mobile mode."**
+
+### How photo-verified tasks work
+
+1. In desktop mode, open a project and add a task to its punch list.
+2. Leave **"Require photo to complete"** on (the default).
+3. Clicking the task's circle opens the camera/upload sheet — the photo is saved to the
+   project timeline *and* attached to the task as proof, which marks it complete and
+   flips its badge from **Photo required** → **Verified**.
+4. Tasks without the requirement complete with a single click.
 
 ## Tech stack
 
@@ -74,27 +96,37 @@ npm run dev          # http://localhost:5173
 
 ### Try it instantly
 
-Open **Settings → Explore → Load a sample project** to seed a finished reroof job with a full
-progress timeline and a before/after slider — no camera required.
+Open **Settings → Explore → Load a sample project** to seed a reroof job with a full progress
+timeline, a before/after slider, and a half-finished **photo-verified punch list** — no camera
+required. Switch to **desktop mode** to work the punch list.
 
 ## Architecture
 
 ```
 src/
-├── types.ts              # Domain model: Project, Photo, Phase
-├── db/database.ts        # Typed IndexedDB layer (idb): projects, photos, blobs
+├── types.ts              # Domain model: Project, Photo, Task, Phase
+├── db/database.ts        # Typed IndexedDB (idb): projects, photos, blobs, tasks
 ├── store/
-│   ├── useStore.ts       # Zustand store + progress/phase selectors
-│   └── useUI.ts          # Capture overlay + toast UI state
+│   ├── useStore.ts       # Data store + progress / phase / task selectors
+│   └── useUI.ts          # Layout mode (persisted), capture overlay, toasts
 ├── lib/
 │   ├── image.ts          # Downscale + thumbnail pipeline (canvas)
 │   ├── blobCache.ts      # Object-URL cache + usePhotoUrl() hook
+│   ├── group.ts          # Day-grouping for timelines
 │   ├── geo.ts            # Geolocation helpers
-│   ├── backup.ts         # JSON export / import
-│   ├── demo.ts           # Canvas-generated sample project
+│   ├── backup.ts         # JSON export / import (incl. tasks)
+│   ├── demo.ts           # Canvas-generated sample project + punch list
 │   └── format.ts         # Date / size formatting
-├── components/           # Shell, camera, sheets, cards, primitives
-└── pages/                # Projects, ProjectDetail, PhotoDetail, Compare, Activity, Settings
+├── components/
+│   ├── DesktopShell.tsx    # Sidebar layout for desktop mode
+│   ├── TasksPanel.tsx      # Photo-verified punch list
+│   ├── TaskProofModal.tsx  # Capture / upload proof for a task
+│   ├── PhotoLightbox.tsx   # Desktop photo viewer + editor
+│   └── …                   # Camera, sheets, cards, primitives
+└── pages/
+    ├── ProjectsPage, ProjectDetailPage, PhotoDetailPage,
+    │   ComparePage, ActivityPage, SettingsPage   # mobile
+    └── desktop/            # DesktopProjectsPage, DesktopProjectDetailPage
 ```
 
 **Data model.** Photo *metadata* (small) lives in one store and is held in memory for instant
@@ -112,8 +144,10 @@ thinking about it.
 npm test
 ```
 
-Covers the progress/phase logic, the IndexedDB-backed project lifecycle (create → persist →
-update → delete), and a full app-boot smoke test under jsdom with a faked IndexedDB.
+Covers the progress/phase logic, the **photo-verified task rules** (completion is blocked
+until proof exists), the IndexedDB-backed project lifecycle (create → persist → update →
+delete, with task cascades), layout-mode persistence, and app-boot smoke tests for **both
+the mobile and desktop shells** — all under jsdom with a faked IndexedDB.
 
 ## Roadmap
 
